@@ -184,31 +184,29 @@ export default function WilayaSupervision() {
   const [open, setOpen] = useState(false)
 
   // Get bureaux for selected wilaya
- const bureaux = useMemo(() => {
-  const wilayaData = allBureauxData.filter((bureau) => bureau.wilaya_name === selectedWilaya)
-  return wilayaData.map((bureau) => ({
-    code: Number(bureau.code_postale),
-    comptableCode: Number(bureau.code_comptable),
-    name: bureau.address,
-    lat: bureau.latitude,
-    lng: bureau.longitude,
-    state: generateBureauState(String(bureau.code_comptable)),
-    wilaya: bureau.wilaya_name,
-  }))
-}, [selectedWilaya])
-
+  const bureaux = useMemo(() => {
+    const wilayaData = allBureauxData.filter((bureau) => bureau.wilaya_name === selectedWilaya)
+    return wilayaData.map((bureau) => ({
+      code: Number(bureau.code_postale),
+      comptableCode: Number(bureau.code_comptable),
+      name: bureau.address,
+      lat: bureau.latitude,
+      lng: bureau.longitude,
+      state: generateBureauState(String(bureau.code_comptable)),
+      wilaya: bureau.wilaya_name,
+    }))
+  }, [selectedWilaya])
 
   const filteredBureaux = useMemo(() => {
-  return bureaux.filter((bureau) => {
-    const matchesSearch =
-      bureau.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      String(bureau.code).includes(searchTerm) ||
-      String(bureau.comptableCode).includes(searchTerm)
-    const matchesState = stateFilter === "all" || bureau.state === stateFilter
-    return matchesSearch && matchesState
-  })
-}, [bureaux, searchTerm, stateFilter])
-
+    return bureaux.filter((bureau) => {
+      const matchesSearch =
+        bureau.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        String(bureau.code).includes(searchTerm) ||
+        String(bureau.comptableCode).includes(searchTerm)
+      const matchesState = stateFilter === "all" || bureau.state === stateFilter
+      return matchesSearch && matchesState
+    })
+  }, [bureaux, searchTerm, stateFilter])
 
   const paginatedBureaux = useMemo(() => {
     const startIndex = (currentPage - 1) * pageSize

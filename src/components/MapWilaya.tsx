@@ -1,6 +1,11 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
+import { X, MapPin, Building2 } from "lucide-react"
 
 interface Bureau {
   code: number
@@ -79,10 +84,85 @@ const wilayaCenters: { [key: string]: [number, number] } = {
   "El Meniaa": [30.5833, 2.8833],
 }
 
+const calculateDistance = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+  const R = 6371 // Earth's radius in kilometers
+  const dLat = ((lat2 - lat1) * Math.PI) / 180
+  const dLng = ((lng2 - lng1) * Math.PI) / 180
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  return R * c
+}
+
 export default function MapComponent({ bureaux, selectedWilaya }: MapComponentProps) {
   const mapRef = useRef<any>(null)
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const leafletLoadedRef = useRef(false)
+
+  const [selectedDangerBureau, setSelectedDangerBureau] = useState<Bureau | null>(null)
+  const [radiusKm, setRadiusKm] = useState(5)
+  const [radiusCircle, setRadiusCircle] = useState<any>(null)
+  const [nearbyBureaux, setNearbyBureaux] = useState<Bureau[]>([])
+
+  const handleDangerBureauClick = (bureau: Bureau) => {
+    if (!mapRef.current || !window.L) return
+
+    setSelectedDangerBureau(bureau)
+
+    // Remove existing circle
+    if (radiusCircle) {
+      mapRef.current.removeLayer(radiusCircle)
+    }
+
+    // Create new circle
+    const circle = window.L.circle([bureau.lat, bureau.lng], {
+      color: "#dc2626",
+      fillColor: "#dc2626",
+      fillOpacity: 0.1,
+      radius: radiusKm * 1000, // Convert km to meters
+      weight: 2,
+      dashArray: "5, 5",
+    }).addTo(mapRef.current)
+
+    setRadiusCircle(circle)
+
+    // Find nearby safe bureaux
+    const nearby = bureaux.filter((b) => {
+      if (b.state !== "safe" || b.code === bureau.code) return false
+      const distance = calculateDistance(bureau.lat, bureau.lng, b.lat, b.lng)
+      return distance <= radiusKm
+    })
+
+    setNearbyBureaux(nearby)
+  }
+
+  const updateRadius = (newRadius: number) => {
+    setRadiusKm(newRadius)
+
+    if (selectedDangerBureau && radiusCircle && mapRef.current) {
+      // Update circle radius
+      radiusCircle.setRadius(newRadius * 1000)
+
+      // Update nearby bureaux
+      const nearby = bureaux.filter((b) => {
+        if (b.state !== "safe" || b.code === selectedDangerBureau.code) return false
+        const distance = calculateDistance(selectedDangerBureau.lat, selectedDangerBureau.lng, b.lat, b.lng)
+        return distance <= newRadius
+      })
+
+      setNearbyBureaux(nearby)
+    }
+  }
+
+  const closeRadiusView = () => {
+    if (radiusCircle && mapRef.current) {
+      mapRef.current.removeLayer(radiusCircle)
+    }
+    setSelectedDangerBureau(null)
+    setRadiusCircle(null)
+    setNearbyBureaux([])
+  }
 
   useEffect(() => {
     // Load Leaflet CSS and JS from CDN
@@ -154,6 +234,7 @@ export default function MapComponent({ bureaux, selectedWilaya }: MapComponentPr
               display: flex;
               align-items: center;
               justify-content: center;
+              cursor: pointer;
             ">
               <div style="
                 width: 8px;
@@ -178,7 +259,7 @@ export default function MapComponent({ bureaux, selectedWilaya }: MapComponentPr
         const stateText = bureau.state === "safe" ? "Sûr" : bureau.state === "moderate" ? "Modéré" : "Danger"
         const stateColor = bureau.state === "safe" ? "#16a34a" : bureau.state === "moderate" ? "#ea580c" : "#dc2626"
 
-        marker.bindPopup(`
+        const popupContent = `
           <div style="min-width: 200px;">
             <h3 style="margin: 0 0 8px 0; font-weight: bold; font-size: 14px;">${bureau.name}</h3>
             <div style="margin-bottom: 4px;">
@@ -201,7 +282,7 @@ export default function MapComponent({ bureaux, selectedWilaya }: MapComponentPr
                 margin-left: 4px;
               ">${stateText}</span>
             </div>
-            <div style="margin-top: 8px;">
+            <div style="margin-top: 8px; display: flex; gap: 8px;">
               <button 
                 onclick="alert('Détails pour ${bureau.name}')"
                 style="
@@ -216,13 +297,38 @@ export default function MapComponent({ bureaux, selectedWilaya }: MapComponentPr
               >
                 Voir détails
               </button>
+              ${
+                bureau.state === "danger"
+                  ? `
+                <button 
+                  onclick="window.handleDangerClick && window.handleDangerClick(${JSON.stringify(bureau).replace(/"/g, "&quot;")})"
+                  style="
+                    background-color: #dc2626;
+                    color: white;
+                    border: none;
+                    padding: 4px 8px;
+                    border-radius: 4px;
+                    cursor: pointer;
+                    font-size: 12px;
+                  "
+                >
+                  Voir rayon
+                </button>
+              `
+                  : ""
+              }
             </div>
           </div>
-        `)
+        `
 
+        marker.bindPopup(popupContent)
         marker.addTo(map)
         markers.push(marker)
       })
+
+      window.handleDangerClick = (bureau: Bureau) => {
+        handleDangerBureauClick(bureau)
+      }
 
       // Fit map to show all markers or center on wilaya
       if (markers.length > 0) {
@@ -246,7 +352,8 @@ export default function MapComponent({ bureaux, selectedWilaya }: MapComponentPr
 
   return (
     <div className="relative">
-      <div ref={mapContainerRef} className="h-[400px] w-full rounded-lg overflow-hidden border" />
+      <div ref={mapContainerRef} className="h-[500px] w-full rounded-lg overflow-hidden border" />
+
       {/* Map Legend */}
       <div className="absolute top-4 right-4 bg-white p-3 rounded-lg shadow-lg border z-[1000]">
         <h4 className="font-semibold text-sm mb-2">Légende</h4>
@@ -264,7 +371,100 @@ export default function MapComponent({ bureaux, selectedWilaya }: MapComponentPr
             <span className="text-xs">Danger</span>
           </div>
         </div>
+        <div className="mt-3 pt-2 border-t border-gray-200">
+          <p className="text-xs text-gray-600">
+            Cliquez sur un bureau en danger
+          </p>
+          <p className="text-xs text-gray-600">
+            pour voir les bureaux sûrs à proximité
+          </p>
+        </div>
       </div>
+
+      {selectedDangerBureau && (
+        <div className="absolute top-4 left-4 bg-white rounded-lg shadow-lg border z-[1000] w-80">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-red-600" />
+                  Rayon d'assistance
+                </CardTitle>
+                <Button variant="ghost" size="sm" onClick={closeRadiusView} className="h-6 w-6 p-0">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <p className="text-sm font-medium text-gray-900 mb-1">Bureau en danger:</p>
+                <p className="text-xs text-gray-600 truncate" title={selectedDangerBureau.name}>
+                  {selectedDangerBureau.name}
+                </p>
+                <p className="text-xs text-gray-500">Code: {selectedDangerBureau.comptableCode}</p>
+              </div>
+
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-2 block">
+                  Rayon de recherche: {radiusKm} km
+                </label>
+                <Input
+                  type="range"
+                  min="1"
+                  max="50"
+                  step="1"
+                  value={radiusKm}
+                  onChange={(e) => updateRadius(Number(e.target.value))}
+                  className="w-full"
+                />
+                <div className="flex justify-between text-xs text-gray-500 mt-1">
+                  <span>1 km</span>
+                  <span>50 km</span>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-medium text-gray-700">Bureaux sûrs à proximité</span>
+                  <Badge variant="secondary" className="bg-green-100 text-green-800">
+                    {nearbyBureaux.length}
+                  </Badge>
+                </div>
+
+                {nearbyBureaux.length > 0 ? (
+                  <div className="max-h-32 overflow-y-auto space-y-2">
+                    {nearbyBureaux.map((bureau) => {
+                      const distance = calculateDistance(
+                        selectedDangerBureau.lat,
+                        selectedDangerBureau.lng,
+                        bureau.lat,
+                        bureau.lng,
+                      )
+                      return (
+                        <div key={bureau.code} className="p-2 bg-gray-50 rounded text-xs">
+                          <div className="flex items-center gap-2 mb-1">
+                            <Building2 className="h-3 w-3 text-green-600" />
+                            <span className="font-medium truncate" title={bureau.name}>
+                              {bureau.name}
+                            </span>
+                          </div>
+                          <div className="text-gray-600">
+                            <div>Code: {bureau.comptableCode}</div>
+                            <div>Distance: {distance.toFixed(1)} km</div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500 text-center py-2">Aucun bureau sûr dans ce rayon</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Map Controls Info */}
       <div className="absolute bottom-4 left-4 bg-white p-2 rounded shadow-lg border z-[1000]">
         <p className="text-xs text-gray-600">
@@ -280,5 +480,6 @@ export default function MapComponent({ bureaux, selectedWilaya }: MapComponentPr
 declare global {
   interface Window {
     L: any
+    handleDangerClick?: (bureau: Bureau) => void
   }
 }
